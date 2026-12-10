@@ -24,17 +24,21 @@ class TelegramSender:
     client: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=10))
 
     def _call(self, method: str, body: dict) -> dict:
-        r = self.client.post(f"https://api.telegram.org/bot{self.token}/{method}", json=body)
         try:
+            r = self.client.post(f"https://api.telegram.org/bot{self.token}/{method}", json=body)
+            if r.status_code != 200:
+                return {"ok": False, "description": f"HTTP {r.status_code}"}
             return r.json()
-        except ValueError:
-            return {"ok": False, "description": f"HTTP {r.status_code}"}
+        except (httpx.HTTPError, ValueError):
+            # A Telegram outage or a bad reply must not break the decision pipeline: report "not sent".
+            return {"ok": False, "description": "Telegram unreachable or bad reply"}
 
-    def send(self, text: str, buttons: list[dict] | None = None) -> bool:
-        """`buttons`: inline keyboard buttons, each {"text", "callback_data"} or {"text", "url"}."""
+    def send(self, text: str, buttons: list | None = None) -> bool:
+        """`buttons`: inline keyboard buttons, each {"text", "callback_data"} / {"text", "url"}, or a (label, url) pair."""
         body: dict = {"chat_id": self.chat_id, "text": text[:4000]}
         if buttons:
-            body["reply_markup"] = {"inline_keyboard": [buttons]}
+            row = [b if isinstance(b, dict) else {"text": b[0], "url": b[1]} for b in buttons]
+            body["reply_markup"] = {"inline_keyboard": [row]}
         return bool(self._call("sendMessage", body).get("ok"))
 
     def answer(self, callback_id: str, text: str) -> None:
