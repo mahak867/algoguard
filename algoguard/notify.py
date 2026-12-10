@@ -21,8 +21,12 @@ class TelegramSender:
         body: dict = {"chat_id": self.chat_id, "text": text[:4000]}
         if buttons:
             body["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u} for t, u in buttons]]}
-        r = self.client.post(f"https://api.telegram.org/bot{self.token}/sendMessage", json=body)
-        return r.status_code == 200 and bool(r.json().get("ok"))
+        try:
+            r = self.client.post(f"https://api.telegram.org/bot{self.token}/sendMessage", json=body)
+            return r.status_code == 200 and bool(r.json().get("ok"))
+        except (httpx.HTTPError, ValueError):
+            # A Telegram outage or a bad reply must not break the decision pipeline: report "not sent".
+            return False
 
 
 class NullSender:
